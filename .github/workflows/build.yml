@@ -1,0 +1,39 @@
+name: Build KitsuGram
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Get Telegram sources
+        run: |
+          git init -q tg && cd tg
+          git remote add origin https://github.com/DrKLO/Telegram
+          git fetch -q --depth 1 origin 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 4
+      - name: Rebrand
+        run: python3 patch.py
+      - name: Android SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build
+        run: cd tg && ./gradlew :TMessagesProj_App:assembleAfatRelease --stacktrace
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$(find tg/TMessagesProj_App/build/outputs/apk -name '*.apk' | head -1)" KitsuGram.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" KitsuGram.apk --title "KitsuGram $GITHUB_RUN_NUMBER"
